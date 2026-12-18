@@ -138,21 +138,36 @@
     `<div class="chain">${words.map((w) => `<span>${w}</span>`).join('<i>→</i>')}</div>`;
 
   // ---------- 타이틀 ----------
+  // 첫 화면 대표 그림 + 통통 튀는 제목. pages가 있으면 그림 속 책 두 쪽에 가게 정보를 적는다.
+  const GLOWS = [[4, 15], [10, 13], [16, 10], [21.5, 7], [78.5, 7], [84, 10], [90, 13], [96, 15], [11.5, 39], [31.5, 39]];
+  const STARS = [[30, 6], [47, 3], [62, 9], [70, 4], [38, 17], [57, 21], [95, 5]];
+  function hero(tagline, pages) {
+    const words = ['사전', '꼬치', '가게'];
+    let i = 0;
+    const logo = words
+      .map((w, k) => `<span class="w w${k}">${[...w].map((c) => `<b style="--i:${i++}">${c}</b>`).join('')}</span>`)
+      .join('');
+    return `
+      <div class="hero">
+        ${GLOWS.map(([x, y], k) => `<i class="glow" style="left:${x}%;top:${y}%;animation-delay:${(k % 4) * 0.4}s"></i>`).join('')}
+        ${STARS.map(([x, y], k) => `<i class="twinkle" style="left:${x}%;top:${y}%;animation-delay:${k * 0.35}s">✦</i>`).join('')}
+        <h1 class="logo">${logo}</h1>
+        <div class="tagline">${tagline}</div>
+        ${pages ? `<div class="page left">${pages[0]}</div><div class="page right">${pages[1]}</div>` : ''}
+      </div>`;
+  }
+
   function nameScreen() {
     R = null;
     show('name', `
       <div class="title">
-        <div class="sign">
-          <div class="lantern">🏮🍢🏮</div>
-          <h1>사전 꼬치 가게</h1>
-          <p>새 가게를 열어요!</p>
-        </div>
+        ${hero('새 꼬치 가게를 열어요!')}
         <div class="card center">
           <h2 style="margin:0 0 6px">사장님 이름이 뭐예요?</h2>
           <div class="muted">가게 간판에 이름이 들어가요. 이 기기에 저장돼요.</div>
           <input id="owner" class="name-input" maxlength="8" placeholder="예: 지니" value="${ownerName()}" autocomplete="off">
           <div id="nameErr" class="err"></div>
-          <div class="stack"><button class="primary" data-a="setName" style="font-size:22px">이 이름으로 시작</button>
+          <div class="menu"><button class="primary" data-a="setName">🍢 이 이름으로 시작</button>
           ${S.name ? '<button data-a="title">취소</button>' : ''}</div>
         </div>
       </div>`);
@@ -169,27 +184,26 @@
     const lv = LEVELS[li];
     const next = LEVELS[li + 1];
     const pct = next ? Math.round(((S.xp - lv.xp) / (next.xp - lv.xp)) * 100) : 100;
+    const stars = Object.values(S.stars).reduce((a, b) => a + b, 0);
     show('title', `
       <div class="title">
-        <div class="sign">
-          <div class="lantern">🏮🍢🏮</div>
-          <h1>사전 꼬치 가게</h1>
-          <p>낱말을 국어사전 순서대로 꼬치에 끼워요!</p>
-        </div>
-        <div class="card">
-          <div class="owner">🧑‍🍳 <b>${ownerName()}</b> 사장님의 가게 <button class="ghost dark" data-a="rename">이름 바꾸기</button></div>
-          <div class="status">
-            <div>가게<b>${lv.icon} ${lv.name}</b></div>
-            <div>영업일<b>${S.day}일째</b></div>
-            <div>가진 돈<b>${won(S.coins)}</b></div>
-          </div>
+        ${hero(`<b>${ownerName()}</b> 사장님, 어서 오세요!`, [
+          `${lv.icon} ${lv.name}<small>${S.day}일째 영업</small>`,
+          `💰 ${won(S.coins)}<small>⭐ 별 ${stars}개</small>`,
+        ])}
+        <div class="card progress">
           <div class="xpbar"><i style="width:${pct}%"></i></div>
-          <div class="muted center" style="margin-top:6px">${next ? `다음 가게 '${next.name}'까지 ${won(next.xp - S.xp)}` : '최고 단계 가게예요!'}</div>
+          <div class="row">
+            <span class="muted grow">${next ? `다음 가게 '${next.icon} ${next.name}'까지 ${won(next.xp - S.xp)}` : '최고 단계 가게예요! 👑'}</span>
+            <button class="ghost dark" data-a="rename">이름 바꾸기</button>
+          </div>
         </div>
         <div class="menu">
-          <button class="primary" data-a="intro">🍢 ${S.day}일째 영업 시작</button>
-          <button data-a="shop">🛒 상점</button>
-          <button data-a="chart">📖 사전 순서표</button>
+          <button class="primary big-start" data-a="intro">🏮 ${S.day}일째 영업 시작!</button>
+          <div class="menu-row">
+            <button data-a="shop">🛒 상점</button>
+            <button data-a="chart">📖 순서표</button>
+          </div>
           <button disabled>🤝 친구와 대결 (준비 중)</button>
         </div>
         <div class="row" style="justify-content:center">

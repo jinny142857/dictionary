@@ -3,6 +3,7 @@
   const KD = window.KD;
   const app = document.getElementById('app');
   const ov = document.getElementById('ov');
+  const foot = document.getElementById('foot');
   const SAVE_KEY = 'kkochi-dict-v1';
 
   const LEVELS = [
@@ -122,6 +123,7 @@
     flyers = [];
     screen = name;
     app.innerHTML = html;
+    if (foot) foot.hidden = name === 'play'; // 영업 중에는 푸터를 숨긴다
     window.scrollTo(0, 0);
   }
   function openOv(html) {
@@ -674,6 +676,46 @@
       </div>`);
   }
 
+  function privacy() {
+    openOv(`
+      <div class="policy">
+        <h2 style="margin:0 0 4px">개인정보처리방침</h2>
+        <div class="muted">시행일: 2026년 12월 18일</div>
+        <h3>1. 수집하는 개인정보</h3>
+        <p>'사전 꼬치 가게'는 개인정보를 <b>수집하지 않습니다</b>. 회원 가입이나 로그인이 없고, 입력한 내용을 서버로 보내거나 따로 모으지 않습니다.</p>
+        <h3>2. 이 기기에만 저장되는 정보</h3>
+        <p>게임을 이어서 할 수 있도록 다음 내용을 지금 쓰는 기기의 브라우저 저장소(localStorage)에만 저장합니다.</p>
+        <ul><li>사장님 이름</li><li>게임 진행 기록(영업일, 번 돈, 아이템, 가게 꾸미기, 별, 소리 설정)</li></ul>
+        <p>이 정보는 기기 밖으로 나가지 않으며, 담당 교사를 포함해 다른 사람이 볼 수 없습니다.</p>
+        <h3>3. 이름은 별명으로</h3>
+        <p>사장님 이름에는 실명 대신 <b>별명</b>을 쓰는 것을 권장합니다. 여러 사람이 함께 쓰는 기기에서는 다른 사람이 이름을 볼 수 있어요.</p>
+        <h3>4. 저장된 정보 지우기</h3>
+        <p>첫 화면 아래의 <b>'처음부터 다시'</b>를 누르면 이름과 진행 기록이 모두 지워집니다. 브라우저 설정에서 이 사이트의 데이터를 삭제해도 지워집니다.</p>
+        <h3>5. 외부 서비스</h3>
+        <p>글꼴을 불러오기 위해 jsDelivr(글꼴 전송 서비스)에 접속하며, 게임 파일은 이 게임을 올려 둔 웹 서비스에서 받아 옵니다. 이 과정에서 접속 기록(IP 주소, 브라우저 종류 등)이 해당 서비스에 남을 수 있으며, 이는 각 서비스의 방침을 따릅니다. 광고나 이용자 분석 도구는 쓰지 않습니다.</p>
+        <h3>6. 방침의 변경</h3>
+        <p>친구와 대결하기 등 새 기능이 생겨 처리하는 정보가 달라지면 이 방침을 고치고 시행일을 바꿔 알립니다.</p>
+        <h3>7. 문의</h3>
+        <p>담당: 서울원광초등학교 나혜진</p>
+        <div class="stack"><button class="primary" data-a="closeOv">닫기</button></div>
+      </div>`);
+  }
+
+  function about() {
+    openOv(`
+      <div class="policy">
+        <h2 style="margin:0 0 4px">게임 안내</h2>
+        <p>'사전 꼬치 가게'는 낱말을 <b>국어사전에 실리는 순서</b>대로 꼬치에 끼우며 사전 찾는 법을 익히는 학습 게임이에요.</p>
+        <ul>
+          <li>첫 자음자 → 모음자 → 받침 → 둘째 글자 순서로 비교해요.</li>
+          <li>틀리면 어느 낱말이 왜 먼저인지 알려 줘요.</li>
+          <li>날이 갈수록 규칙이 어려워지고, 번 돈으로 아이템과 가게 꾸미기를 살 수 있어요.</li>
+        </ul>
+        <p class="muted">담당: 서울원광초등학교 나혜진</p>
+        <div class="stack"><button class="primary" data-a="closeOv">닫기</button></div>
+      </div>`);
+  }
+
   function chart() {
     openOv(`
       <div class="chart">
@@ -688,7 +730,7 @@
 
   // ---------- 입력 ----------
   const actions = {
-    title, intro, shop, chart, closeOv, afterLeave, serve,
+    title, intro, shop, chart, closeOv, privacy, about, afterLeave, serve,
     start: startDay,
     skew: (v) => skew(+v),
     unskew: (v) => unskew(+v),
@@ -734,6 +776,7 @@
   }
   app.addEventListener('click', onClick);
   ov.addEventListener('click', onClick);
+  if (foot) foot.addEventListener('click', onClick);
 
   // ---------- 시간 ----------
   let last = performance.now();

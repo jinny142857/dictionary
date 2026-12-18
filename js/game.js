@@ -59,7 +59,7 @@
     name: '', day: 1, coins: 0, xp: 0,
     items: { hint: 1, time: 1, tea: 1, charm: 0, sauce: 0, master: 0 },
     up: { sign: 0, radio: 0, grill: 0, lights: 0, heart: 0, cat: 0 },
-    stars: {}, mute: false,
+    stars: {}, mute: false, music: true,
   });
   function load() {
     try {
@@ -115,6 +115,22 @@
     leave: () => { beep(300, 0.2, 'square'); beep(200, 0.3, 'square', 0.2); },
     clear: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.2, 'triangle', i * 0.12)),
   };
+
+  // 배경음악: 브라우저 정책상 첫 터치·클릭 뒤에 재생을 시작한다
+  const bgm = new Audio('assets/audio/bgm.mp3');
+  bgm.loop = true;
+  bgm.volume = 0.35;
+  bgm.preload = 'auto';
+  let unlocked = false;
+  function applyBgm() {
+    if (S.music && unlocked && !document.hidden) bgm.play().catch(() => {});
+    else bgm.pause();
+  }
+  const musicLabel = (short) => (short ? (S.music ? '🎵' : '🔕') : S.music ? '🎵 음악 켜짐' : '🔕 음악 꺼짐');
+  const soundLabel = () => (S.mute ? '🔇 효과음 꺼짐' : '🔊 효과음 켜짐');
+  document.addEventListener('pointerdown', () => { if (!unlocked) { unlocked = true; applyBgm(); } }, true);
+  document.addEventListener('keydown', () => { if (!unlocked) { unlocked = true; applyBgm(); } }, true);
+  document.addEventListener('visibilitychange', applyBgm);
 
   // ---------- 공통 ----------
   let flyers = []; // 접시로 날아간 꼬치(화면을 바꾸면 치운다)
@@ -209,7 +225,8 @@
           <button disabled>🤝 친구와 대결 (준비 중)</button>
         </div>
         <div class="row" style="justify-content:center">
-          <button class="ghost" data-a="mute">${S.mute ? '🔇 소리 꺼짐' : '🔊 소리 켜짐'}</button>
+          <button class="ghost" data-a="music">${musicLabel()}</button>
+          <button class="ghost" data-a="mute">${soundLabel()}</button>
           <button class="ghost" data-a="reset">처음부터 다시</button>
         </div>
       </div>`);
@@ -332,6 +349,7 @@
         <span class="pill">${hearts}</span>
         <span class="grow"></span>
         <span class="pill">💰 ${won(R.earned)}</span>
+        <button data-a="music" data-v="short" title="배경음악 켜기/끄기">${musicLabel(true)}</button>
         <button data-a="chart">📖</button>
         <button data-a="quit">✕</button>
       </div>
@@ -685,7 +703,7 @@
         <p>'사전 꼬치 가게'는 개인정보를 <b>수집하지 않습니다</b>. 회원 가입이나 로그인이 없고, 입력한 내용을 서버로 보내거나 따로 모으지 않습니다.</p>
         <h3>2. 이 기기에만 저장되는 정보</h3>
         <p>게임을 이어서 할 수 있도록 다음 내용을 지금 쓰는 기기의 브라우저 저장소(localStorage)에만 저장합니다.</p>
-        <ul><li>사장님 이름</li><li>게임 진행 기록(영업일, 번 돈, 아이템, 가게 꾸미기, 별, 소리 설정)</li></ul>
+        <ul><li>사장님 이름</li><li>게임 진행 기록(영업일, 번 돈, 아이템, 가게 꾸미기, 별, 효과음·배경음악 설정)</li></ul>
         <p>이 정보는 기기 밖으로 나가지 않으며, 담당 교사를 포함해 다른 사람이 볼 수 없습니다.</p>
         <h3>3. 이름은 별명으로</h3>
         <p>사장님 이름에는 실명 대신 <b>별명</b>을 쓰는 것을 권장합니다. 여러 사람이 함께 쓰는 기기에서는 다른 사람이 이름을 볼 수 있어요.</p>
@@ -748,6 +766,13 @@
       title();
     },
     mute: () => { S.mute = !S.mute; save(); title(); },
+    music: () => {
+      S.music = !S.music;
+      save();
+      unlocked = true;
+      applyBgm();
+      document.querySelectorAll('[data-a="music"]').forEach((b) => { b.innerHTML = musicLabel(b.dataset.v === 'short'); });
+    },
     reset: () => {
       if (confirm('저장된 기록을 지우고 1일째부터 다시 시작할까요?')) { S = fresh(); save(); title(); }
     },

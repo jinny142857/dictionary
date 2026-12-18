@@ -437,7 +437,7 @@
     fly.querySelectorAll('.word, .slot.empty').forEach((e) => e.remove());
     fly.classList.add('flyer');
     fly.style.setProperty('--fs', getComputedStyle(sk).getPropertyValue('--fs'));
-    Object.assign(fly.style, { position: 'fixed', left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', margin: 0 });
+    Object.assign(fly.style, { position: 'fixed', left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', margin: 0, zIndex: 50 });
     const ox = st.left + st.width / 2 - a.left;
     const oy = st.top + st.height / 2 - a.top;
     fly.style.transformOrigin = `${ox}px ${oy}px`;

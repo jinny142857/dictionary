@@ -48,18 +48,32 @@
   // 가게 꾸미기 (계속 유지, 화면에 보임)
   const UPS = {
     sign: { ico: '🪧', name: '간판', desc: '꼬치 값 +10%', look: '종이 → 나무 → 페인트 → 전구 → 네온 → 황금 간판', price: 400, max: 5 },
-    radio: { ico: '📻', name: '라디오', desc: '손님 인내심 +12%', look: '카운터에 라디오가 놓이고 음표가 흘러나와요', price: 300, max: 3 },
+    radio: { ico: '📻', name: '라디오', desc: '손님 인내심 +12%', look: '라디오가 들썩들썩, 음표가 퐁퐁 (단계마다 음표가 늘고 빨라져요)', price: 300, max: 3 },
+    balloon: { ico: '🎈', name: '풍선', desc: '빨리 내면 받는 팁 +10%', look: '카운터에 풍선이 둥실둥실 (단계마다 1개씩)', price: 250, max: 3 },
     grill: { ico: '🔥', name: '숯불 그릴', desc: '빨리 내면 받는 팁 +25%', look: '그릴 아래에서 불꽃이 피어올라요', price: 350, max: 3 },
     lights: { ico: '💡', name: '꼬마전구', desc: '연속 보너스 +50%', look: '가게 위에 전구 줄이 걸려요 (알록달록 → 반짝반짝)', price: 300, max: 3 },
     heart: { ico: '❤️', name: '단골 쿠폰', desc: '하루 하트 +1', look: '하트 칸이 하나 늘어나요', price: 800, max: 2 },
-    cat: { ico: '🐱', name: '행운 고양이', desc: '매일 아이템 1개를 선물해요', look: '카운터에서 손을 흔드는 고양이', price: 1500, max: 1 },
+    bubble: { ico: '🫧', name: '비눗방울 기계', desc: '손님 인내심 +8%', look: '바람개비가 돌고 비눗방울이 가게를 둥둥 떠다녀요', price: 700, max: 1 },
+    dog: { ico: '🐶', name: '강아지 점원', desc: '꼬치 값 +5%', look: '꼬리를 살랑살랑, 서빙하면 폴짝 뛰며 하트를 날려요', price: 1200, max: 1 },
+    cat: { ico: '🐱', name: '행운 고양이', desc: '매일 아이템 1개를 선물해요', look: '손을 흔들며 눈을 깜빡이는 고양이', price: 1500, max: 1 },
+  };
+
+  // 서빙 성공 축하 효과(골라 쓰는 꾸미기, 효과 수치 없음)
+  const FX = {
+    confetti: { ico: '🎊', name: '꽃가루', desc: '오색 꽃가루가 팡!', price: 0 },
+    star: { ico: '⭐', name: '반짝 별', desc: '별들이 사방으로 반짝반짝 튀어요', price: 300 },
+    heart: { ico: '💖', name: '하트 뿅뿅', desc: '하트가 몽글몽글 떠올라요', price: 300 },
+    bubble: { ico: '🫧', name: '비눗방울', desc: '무지개 비눗방울이 둥실 떠올라요', price: 400 },
+    food: { ico: '🍢', name: '꼬치 재료 비', desc: '하늘에서 꼬치 재료가 우수수', price: 600 },
+    firework: { ico: '🎆', name: '불꽃놀이', desc: '가게 하늘에 불꽃이 펑펑', price: 900 },
   };
 
   const fresh = () => ({
     name: '', day: 1, coins: 0, xp: 0,
     items: { hint: 1, time: 1, tea: 1, charm: 0, sauce: 0, master: 0 },
-    up: { sign: 0, radio: 0, grill: 0, lights: 0, heart: 0, cat: 0 },
+    up: { sign: 0, radio: 0, balloon: 0, grill: 0, lights: 0, heart: 0, bubble: 0, dog: 0, cat: 0 },
     stars: {}, mute: false, music: true,
+    fx: { own: ['confetti'], cur: 'confetti' },
   });
   function load() {
     try {
@@ -68,7 +82,10 @@
         const f = fresh();
         if (s.up && s.up.chair) s.up.radio = Math.min(3, s.up.chair); // 예전 '의자' → 라디오
         if (s.up) delete s.up.chair;
-        return Object.assign(f, s, { items: { ...f.items, ...s.items }, up: { ...f.up, ...s.up } });
+        const fx = s.fx && Array.isArray(s.fx.own) ? s.fx : f.fx;
+        if (!fx.own.includes('confetti')) fx.own.unshift('confetti');
+        if (!FX[fx.cur] || !fx.own.includes(fx.cur)) fx.cur = 'confetti';
+        return Object.assign(f, s, { items: { ...f.items, ...s.items }, up: { ...f.up, ...s.up }, fx });
       }
     } catch (e) { /* 저장 불가 환경이면 새로 시작 */ }
     return fresh();
@@ -83,7 +100,7 @@
   let overlayOpen = false;
 
   const levelIdx = (xp) => LEVELS.reduce((a, l, i) => (xp >= l.xp ? i : a), 0);
-  const priceMult = () => (1 + 0.15 * levelIdx(S.xp)) * (1 + 0.1 * S.up.sign);
+  const priceMult = () => (1 + 0.15 * levelIdx(S.xp)) * (1 + 0.1 * S.up.sign + 0.05 * S.up.dog);
   const maxHearts = () => 3 + S.up.heart;
   const ownerName = () => KD.esc(S.name);
   const pt = (w, a, b) => KD.josa(w, a, b).slice(w.length); // 조사만
@@ -301,7 +318,7 @@
     R.food = {};
     R.order.words.forEach((w, i) => { R.food[w] = foods[i]; });
     const n = R.order.words.length;
-    R.patMax = (10 + n * 5) * (1 + 0.12 * S.up.radio) * Math.max(0.7, 1 - 0.02 * (R.cfg.day - 1));
+    R.patMax = (10 + n * 5) * (1 + 0.12 * S.up.radio + 0.08 * S.up.bubble) * Math.max(0.7, 1 - 0.02 * (R.cfg.day - 1));
     R.pat = R.patMax;
     R.pauseUntil = performance.now() + 600;
     renderPlay();
@@ -427,6 +444,52 @@
     );
   }
 
+  // 축하 효과: 장면 위에 조각들을 뿌리고 1.6초 뒤 치운다
+  const FX_COLORS = ['#ff5a5a', '#ffd23f', '#5ee07a', '#5ab4ff', '#ff8ad8'];
+  function burst(scene, type) {
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const add = (cls, css, html) => {
+      const e = document.createElement('i');
+      e.className = 'fx ' + cls;
+      e.style.cssText = css;
+      if (html) e.innerHTML = html;
+      scene.appendChild(e);
+      setTimeout(() => e.remove(), 1800);
+    };
+    const col = (i) => FX_COLORS[i % FX_COLORS.length];
+    if (type === 'star') {
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2, d = rnd(70, 140);
+        add('fx-star', `left:55%;top:45%;color:${col(i)};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * 0.7}px;--r:${rnd(-200, 200)}deg;animation-delay:${rnd(0, 0.12)}s`, i % 3 ? '★' : '✦');
+      }
+    } else if (type === 'heart') {
+      for (let i = 0; i < 12; i++) {
+        add('fx-heart', `left:${rnd(25, 85)}%;top:${rnd(55, 80)}%;color:${['#ff5a7a', '#ff8ad8', '#ff3b5c'][i % 3]};font-size:${rnd(18, 34)}px;--dx:${rnd(-40, 40)}px;animation-delay:${rnd(0, 0.4)}s`, '♥');
+      }
+    } else if (type === 'bubble') {
+      for (let i = 0; i < 12; i++) {
+        const z = rnd(14, 34);
+        add('fx-bubble', `left:${rnd(20, 90)}%;top:${rnd(60, 85)}%;width:${z}px;height:${z}px;--dx:${rnd(-50, 50)}px;animation-delay:${rnd(0, 0.4)}s`);
+      }
+    } else if (type === 'food') {
+      for (let i = 0; i < 12; i++) {
+        const id = KD.FOOD_IDS[Math.floor(Math.random() * KD.FOOD_IDS.length)];
+        add('fx-food', `left:${rnd(10, 92)}%;--dx:${rnd(-30, 30)}px;--r:${rnd(-360, 360)}deg;animation-delay:${rnd(0, 0.45)}s`, KD.foodSvg(id));
+      }
+    } else if (type === 'firework') {
+      [[35, 28], [72, 22], [55, 40]].forEach(([x, y], k) => {
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2, d = rnd(45, 70);
+          add('fx-spark', `left:${x}%;top:${y}%;background:${col(k + i)};color:${col(k + i)};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;animation-delay:${k * 0.25}s`);
+        }
+      });
+    } else {
+      for (let i = 0; i < 18; i++) {
+        add('confetti', `left:${30 + Math.random() * 50}%;background:${col(i)};--dx:${(Math.random() - 0.5) * 160}px;--r:${Math.random() * 720 - 360}deg;animation-delay:${Math.random() * 0.15}s`);
+      }
+    }
+  }
+
   // 완성한 꼬치: 지글지글 연기 → 날아가서 손님 앞 접시에 내려앉는다
   function serveFx() {
     const grill = document.getElementById('grill');
@@ -440,6 +503,11 @@
       s.style.left = 15 + i * 17 + '%';
       s.style.animationDelay = i * 0.07 + 's';
       grill.appendChild(s);
+    }
+    const scene = document.querySelector('.stage .scene');
+    if (scene) {
+      scene.classList.add('party');
+      burst(scene, S.fx.cur);
     }
     const g = document.getElementById('guest');
     R.mood = 'happy';
@@ -522,7 +590,7 @@
   function correct() {
     const n = R.order.answer.length;
     const base = Math.round((n * 20 * priceMult()) / 10) * 10;
-    const tip = Math.round((base * 0.5 * (1 + 0.25 * S.up.grill) * (R.pat / R.patMax)) / 10) * 10;
+    const tip = Math.round((base * 0.5 * (1 + 0.25 * S.up.grill + 0.1 * S.up.balloon) * (R.pat / R.patMax)) / 10) * 10;
     if (R.clean) R.combo++;
     R.bestCombo = Math.max(R.bestCombo, R.combo);
     const bonus = R.combo > 1 ? Math.round((base * 0.1 * (1 + 0.5 * S.up.lights) * Math.min(R.combo - 1, 5)) / 10) * 10 : 0;
@@ -673,6 +741,22 @@
         <button data-a="upgrade" data-v="${k}" ${!full && S.coins >= upPrice(k) ? '' : 'disabled'}>${full ? '완료' : won(upPrice(k))}</button>
       </div>`;
     };
+    const fx = (k) => {
+      const own = S.fx.own.includes(k);
+      const cur = S.fx.cur === k;
+      const btn = cur
+        ? '<button disabled>사용 중</button>'
+        : own
+          ? `<button data-a="fxUse" data-v="${k}">사용하기</button>`
+          : `<button data-a="fxBuy" data-v="${k}" ${S.coins >= FX[k].price ? '' : 'disabled'}>${won(FX[k].price)}</button>`;
+      return `
+      <div class="goods${cur ? ' using' : ''}">
+        <div class="ico">${FX[k].ico}</div>
+        <div class="grow"><b>${FX[k].name}</b>${own ? ' <span class="muted">가지고 있음</span>' : ''}<div class="muted">${FX[k].desc}</div></div>
+        <button class="ghost dark" data-a="fxTry" data-v="${k}">미리 보기</button>
+        ${btn}
+      </div>`;
+    };
     show('shop', `
       <div class="card shop">
         <div class="row"><h2 class="grow" style="margin:0;font-size:28px">🛒 상점</h2><span class="big" style="font-size:20px">💰 ${won(S.coins)}</span></div>
@@ -683,6 +767,8 @@
           <div class="counter"></div>
         </div>
         ${S.up.grill ? `<div class="grill-preview">${KD.flameHtml(S.up.grill)}</div>` : ''}
+        <h3>축하 효과 <span class="muted">맞게 서빙하면 터져요 · 하나 골라 써요</span></h3>
+        ${Object.keys(FX).map(fx).join('')}
         <h3>가게 꾸미기 <span class="muted">계속 유지 · 가게에 바로 보여요</span></h3>
         ${Object.keys(UPS).map(up).join('')}
         <h3>쓰면 사라지는 아이템 <span class="muted">영업 중에 눌러 써요</span></h3>
@@ -784,6 +870,29 @@
     buy: (k) => {
       if (S.coins < ITEMS[k].price) return;
       S.coins -= ITEMS[k].price; S.items[k]++; save(); sfx.good(); shop();
+    },
+    fxTry: (k) => {
+      const box = document.querySelector('.scene.preview');
+      if (!box) return;
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      box.classList.remove('party');
+      void box.offsetWidth;
+      box.classList.add('party');
+      setTimeout(() => burst(box, k), 250);
+    },
+    fxBuy: (k) => {
+      if (!FX[k] || S.fx.own.includes(k) || S.coins < FX[k].price) return;
+      S.coins -= FX[k].price;
+      S.fx.own.push(k);
+      S.fx.cur = k;
+      save(); sfx.clear(); shop();
+      actions.fxTry(k);
+    },
+    fxUse: (k) => {
+      if (!S.fx.own.includes(k)) return;
+      S.fx.cur = k;
+      save(); sfx.tap(); shop();
+      actions.fxTry(k);
     },
     upgrade: (k) => {
       const p = upPrice(k);

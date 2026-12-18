@@ -1,0 +1,741 @@
+// 개인전: 화면, 진행, 저장, 상점
+(function () {
+  const KD = window.KD;
+  const app = document.getElementById('app');
+  const ov = document.getElementById('ov');
+  const SAVE_KEY = 'kkochi-dict-v1';
+
+  const LEVELS = [
+    { xp: 0, name: '골목 노점', icon: '🏮' },
+    { xp: 800, name: '포장마차', icon: '⛺' },
+    { xp: 2500, name: '동네 꼬치집', icon: '🏠' },
+    { xp: 5500, name: '소문난 맛집', icon: '🏪' },
+    { xp: 10000, name: '꼬치 명가', icon: '🏯' },
+    { xp: 17000, name: '사전 꼬치의 달인', icon: '👑' },
+  ];
+  // 손님 그림이 없을 때 쓰는 이모지 (c1~c8)
+  const GUESTS = ['🧒', '👧', '👦', '👩', '👨', '👵', '👴', '🧑'];
+
+  // assets 폴더에 그림이 있으면 쓰고, 없으면 기본 그림을 쓴다
+  KD.ASSET = { bg: {}, guest: {} };
+  // webp를 먼저 찾고, 없으면 png를 찾는다. 찾으면 확장자를 기록한다.
+  function probe(base, ok, exts = ['webp', 'png']) {
+    if (!exts.length) return;
+    const im = new Image();
+    im.onload = () => ok(exts[0]);
+    im.onerror = () => probe(base, ok, exts.slice(1));
+    im.src = `${base}.${exts[0]}`;
+  }
+  for (let l = 1; l <= LEVELS.length; l++) probe(`assets/bg/level-${l}`, (e) => { KD.ASSET.bg[l] = e; });
+  for (let i = 1; i <= GUESTS.length; i++) {
+    probe(`assets/customers/c${i}-happy`, (e) => {
+      KD.ASSET.guest[`${i}-happy`] = e;
+      ['normal', 'angry'].forEach((m) => probe(`assets/customers/c${i}-${m}`, (e2) => { KD.ASSET.guest[`${i}-${m}`] = e2; }));
+    });
+  }
+
+  // 쓰면 사라지는 아이템 (영업 중 사용)
+  const ITEMS = {
+    hint: { ico: '🔍', name: '돋보기', desc: '다음에 끼울 재료가 반짝여요', short: '돋보기', price: 60 },
+    time: { ico: '⏳', name: '모래시계', desc: '손님의 인내심을 절반 채워요', short: '모래시계', price: 80 },
+    tea: { ico: '🍵', name: '보리차', desc: '손님이 차를 마시는 10초 동안 인내심이 줄지 않아요', short: '보리차', price: 100 },
+    charm: { ico: '🧧', name: '행운 부적', desc: '다음 한 번은 틀려도 감점이 없고 연속 기록도 지켜요', short: '부적', price: 120 },
+    sauce: { ico: '🍯', name: '황금 소스', desc: '지금 꼬치에 발라요. 이 꼬치 값이 2배!', short: '황금소스', price: 150 },
+    master: { ico: '🧑‍🍳', name: '달인의 손', desc: '지금 꼬치를 한 번에 완성해요', short: '달인의 손', price: 200 },
+  };
+  const ITEM_KEYS = Object.keys(ITEMS);
+  // 가게 꾸미기 (계속 유지, 화면에 보임)
+  const UPS = {
+    sign: { ico: '🪧', name: '간판', desc: '꼬치 값 +10%', look: '종이 → 나무 → 페인트 → 전구 → 네온 → 황금 간판', price: 400, max: 5 },
+    radio: { ico: '📻', name: '라디오', desc: '손님 인내심 +12%', look: '카운터에 라디오가 놓이고 음표가 흘러나와요', price: 300, max: 3 },
+    grill: { ico: '🔥', name: '숯불 그릴', desc: '빨리 내면 받는 팁 +25%', look: '그릴 아래에서 불꽃이 피어올라요', price: 350, max: 3 },
+    lights: { ico: '💡', name: '꼬마전구', desc: '연속 보너스 +50%', look: '가게 위에 전구 줄이 걸려요 (알록달록 → 반짝반짝)', price: 300, max: 3 },
+    heart: { ico: '❤️', name: '단골 쿠폰', desc: '하루 하트 +1', look: '하트 칸이 하나 늘어나요', price: 800, max: 2 },
+    cat: { ico: '🐱', name: '행운 고양이', desc: '매일 아이템 1개를 선물해요', look: '카운터에서 손을 흔드는 고양이', price: 1500, max: 1 },
+  };
+
+  const fresh = () => ({
+    name: '', day: 1, coins: 0, xp: 0,
+    items: { hint: 1, time: 1, tea: 1, charm: 0, sauce: 0, master: 0 },
+    up: { sign: 0, radio: 0, grill: 0, lights: 0, heart: 0, cat: 0 },
+    stars: {}, mute: false,
+  });
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+      if (s && s.day) {
+        const f = fresh();
+        if (s.up && s.up.chair) s.up.radio = Math.min(3, s.up.chair); // 예전 '의자' → 라디오
+        if (s.up) delete s.up.chair;
+        return Object.assign(f, s, { items: { ...f.items, ...s.items }, up: { ...f.up, ...s.up } });
+      }
+    } catch (e) { /* 저장 불가 환경이면 새로 시작 */ }
+    return fresh();
+  }
+  function save() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* 무시 */ }
+  }
+
+  let S = load();
+  let R = null; // 진행 중인 영업
+  let screen = 'title';
+  let overlayOpen = false;
+
+  const levelIdx = (xp) => LEVELS.reduce((a, l, i) => (xp >= l.xp ? i : a), 0);
+  const priceMult = () => (1 + 0.15 * levelIdx(S.xp)) * (1 + 0.1 * S.up.sign);
+  const maxHearts = () => 3 + S.up.heart;
+  const ownerName = () => KD.esc(S.name);
+  const pt = (w, a, b) => KD.josa(w, a, b).slice(w.length); // 조사만
+  const won = (n) => n.toLocaleString('ko-KR') + '원';
+
+  // ---------- 소리 ----------
+  let actx = null;
+  function beep(freq, dur, type, delay) {
+    if (S.mute) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const t = actx.currentTime + (delay || 0);
+      const o = actx.createOscillator();
+      const g = actx.createGain();
+      o.type = type || 'sine';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g).connect(actx.destination);
+      o.start(t);
+      o.stop(t + dur);
+    } catch (e) { /* 소리 없이 진행 */ }
+  }
+  const sfx = {
+    tap: () => beep(520, 0.08, 'triangle'),
+    off: () => beep(330, 0.08, 'triangle'),
+    good: () => { beep(660, 0.12, 'triangle'); beep(880, 0.18, 'triangle', 0.1); },
+    bad: () => beep(160, 0.3, 'sawtooth'),
+    leave: () => { beep(300, 0.2, 'square'); beep(200, 0.3, 'square', 0.2); },
+    clear: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.2, 'triangle', i * 0.12)),
+  };
+
+  // ---------- 공통 ----------
+  let flyers = []; // 접시로 날아간 꼬치(화면을 바꾸면 치운다)
+  function show(name, html) {
+    flyers.forEach((f) => f.remove());
+    flyers = [];
+    screen = name;
+    app.innerHTML = html;
+    window.scrollTo(0, 0);
+  }
+  function openOv(html) {
+    overlayOpen = true;
+    ov.innerHTML = `<div class="card">${html}</div>`;
+    ov.hidden = false;
+  }
+  function closeOv() {
+    overlayOpen = false;
+    ov.hidden = true;
+    ov.innerHTML = '';
+  }
+  const chain = (words) =>
+    `<div class="chain">${words.map((w) => `<span>${w}</span>`).join('<i>→</i>')}</div>`;
+
+  // ---------- 타이틀 ----------
+  function nameScreen() {
+    R = null;
+    show('name', `
+      <div class="title">
+        <div class="sign">
+          <div class="lantern">🏮🍢🏮</div>
+          <h1>사전 꼬치 가게</h1>
+          <p>새 가게를 열어요!</p>
+        </div>
+        <div class="card center">
+          <h2 style="margin:0 0 6px">사장님 이름이 뭐예요?</h2>
+          <div class="muted">가게 간판에 이름이 들어가요. 이 기기에 저장돼요.</div>
+          <input id="owner" class="name-input" maxlength="8" placeholder="예: 지니" value="${ownerName()}" autocomplete="off">
+          <div id="nameErr" class="err"></div>
+          <div class="stack"><button class="primary" data-a="setName" style="font-size:22px">이 이름으로 시작</button>
+          ${S.name ? '<button data-a="title">취소</button>' : ''}</div>
+        </div>
+      </div>`);
+    const inp = document.getElementById('owner');
+    inp.focus();
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') actions.setName(); });
+    inp.addEventListener('input', () => { document.getElementById('nameErr').textContent = ''; });
+  }
+
+  function title() {
+    if (!S.name) return nameScreen();
+    R = null;
+    const li = levelIdx(S.xp);
+    const lv = LEVELS[li];
+    const next = LEVELS[li + 1];
+    const pct = next ? Math.round(((S.xp - lv.xp) / (next.xp - lv.xp)) * 100) : 100;
+    show('title', `
+      <div class="title">
+        <div class="sign">
+          <div class="lantern">🏮🍢🏮</div>
+          <h1>사전 꼬치 가게</h1>
+          <p>낱말을 국어사전 순서대로 꼬치에 끼워요!</p>
+        </div>
+        <div class="card">
+          <div class="owner">🧑‍🍳 <b>${ownerName()}</b> 사장님의 가게 <button class="ghost dark" data-a="rename">이름 바꾸기</button></div>
+          <div class="status">
+            <div>가게<b>${lv.icon} ${lv.name}</b></div>
+            <div>영업일<b>${S.day}일째</b></div>
+            <div>가진 돈<b>${won(S.coins)}</b></div>
+          </div>
+          <div class="xpbar"><i style="width:${pct}%"></i></div>
+          <div class="muted center" style="margin-top:6px">${next ? `다음 가게 '${next.name}'까지 ${won(next.xp - S.xp)}` : '최고 단계 가게예요!'}</div>
+        </div>
+        <div class="menu">
+          <button class="primary" data-a="intro">🍢 ${S.day}일째 영업 시작</button>
+          <button data-a="shop">🛒 상점</button>
+          <button data-a="chart">📖 사전 순서표</button>
+          <button disabled>🤝 친구와 대결 (준비 중)</button>
+        </div>
+        <div class="row" style="justify-content:center">
+          <button class="ghost" data-a="mute">${S.mute ? '🔇 소리 꺼짐' : '🔊 소리 켜짐'}</button>
+          <button class="ghost" data-a="reset">처음부터 다시</button>
+        </div>
+      </div>`);
+  }
+
+  // ---------- 오늘의 규칙 ----------
+  function intro() {
+    const cfg = KD.dayConfig(S.day);
+    const L = cfg.lesson;
+    show('intro', `
+      <div class="title">
+        <div class="card lesson center">
+          <div class="muted">${S.day}일째 · 오늘의 규칙</div>
+          <h2 style="margin:6px 0 10px;font-size:28px">${L.title}</h2>
+          <div>${L.text}</div>
+          <div class="order">${L.order}</div>
+          ${chain(L.ex)}
+          <div class="facts">
+            <span>🧑‍🤝‍🧑 손님 ${cfg.customers}명</span>
+            <span>🍢 재료 ${cfg.n}개</span>
+            ${cfg.maxSkewers > 1 ? `<span>📦 손님당 꼬치 최대 ${cfg.maxSkewers}개</span>` : ''}
+            <span>❤️ 하트 ${maxHearts()}개</span>
+          </div>
+          <div class="stack">
+            <button class="primary" data-a="start" style="font-size:24px">가게 문 열기!</button>
+            <button data-a="title">돌아가기</button>
+          </div>
+        </div>
+      </div>`);
+  }
+
+  // ---------- 영업 ----------
+  function startDay() {
+    const cfg = KD.dayConfig(S.day);
+    const seed = (Date.now() ^ (S.day * 7919)) >>> 0;
+    R = {
+      cfg, rng: KD.rng(seed),
+      served: 0, hearts: maxHearts(), lost: 0,
+      earned: 0, mistakes: 0, combo: 0, bestCombo: 0, skewers: 0,
+      lock: false, pauseUntil: 0, freezeUntil: 0, shield: false, fb: null,
+    };
+    nextCustomer();
+    if (S.up.cat) {
+      // 행운 고양이: 싼 아이템일수록 잘 나온다
+      const pool = ['hint', 'hint', 'time', 'time', 'tea', 'tea', 'charm', 'sauce', 'master'];
+      const k = pool[Math.floor(R.rng() * pool.length)];
+      S.items[k]++;
+      save();
+      R.fb = { type: 'good', html: `🐱 행운 고양이가 ${ITEMS[k].ico} ${ITEMS[k].name}${pt(ITEMS[k].name, '을', '를')} 선물했어요!` };
+      renderPlay();
+    }
+  }
+
+  function nextCustomer() {
+    R.orders = KD.makeCustomer(R.cfg, R.rng);
+    R.oi = 0;
+    let g;
+    do g = 1 + Math.floor(R.rng() * GUESTS.length); while (g === R.guest);
+    R.guest = g;
+    R.fb = null;
+    loadOrder();
+  }
+
+  function loadOrder() {
+    R.order = R.orders[R.oi];
+    R.sk = [];
+    R.hint = null;
+    R.clean = true;
+    R.lock = false;
+    R.sauce = false;
+    const foods = KD.shuffle(KD.FOOD_IDS, R.rng);
+    R.food = {};
+    R.order.words.forEach((w, i) => { R.food[w] = foods[i]; });
+    const n = R.order.words.length;
+    R.patMax = (10 + n * 5) * (1 + 0.12 * S.up.radio) * Math.max(0.7, 1 - 0.02 * (R.cfg.day - 1));
+    R.pat = R.patMax;
+    R.pauseUntil = performance.now() + 600;
+    renderPlay();
+  }
+
+  const moodOf = (r) => (r > 0.6 ? 'happy' : r > 0.3 ? 'normal' : 'angry');
+  const MOOD_EMOJI = { happy: '😊', normal: '😐', angry: '😠' };
+  function guestHtml(i, mood) {
+    const g = KD.ASSET.guest;
+    if (g[`${i}-${mood}`]) return `<img src="assets/customers/c${i}-${mood}.${g[`${i}-${mood}`]}" alt="">`;
+    if (g[`${i}-happy`]) return `<img src="assets/customers/c${i}-happy.${g[`${i}-happy`]}" alt=""><small>${MOOD_EMOJI[mood]}</small>`;
+    return `<span class="emo">${GUESTS[i - 1]}</span><small>${MOOD_EMOJI[mood]}</small>`;
+  }
+
+  const ing = (w, cls, act, i) =>
+    `<button class="ing ${cls}" data-a="${act}" data-v="${i}">${KD.foodSvg(R.food[w])}<span class="word">${w}</span></button>`;
+
+  function renderPlay(anim) {
+    const n = R.order.words.length;
+    R.mood = moodOf(Math.max(0, R.pat / R.patMax));
+    const lv = levelIdx(S.xp) + 1;
+    const hearts = '❤️'.repeat(R.hearts) + '🖤'.repeat(maxHearts() - R.hearts);
+    const many = R.orders.length > 1;
+    const fb = R.fb
+      ? `<div class="feedback ${R.fb.type}">${R.fb.html}</div>`
+      : `<div class="feedback idle">재료를 눌러 꼬치에 끼우고, 꼬치의 재료를 누르면 다시 빠져요.</div>`;
+    let slots = '';
+    for (let i = 0; i < n; i++) {
+      const alt = n >= 5 && i % 2 ? ' alt' : '';
+      slots += R.sk[i]
+        ? `<div class="slot${alt}">${ing(R.sk[i], '', 'unskew', i)}</div>`
+        : `<div class="slot empty${alt}"></div>`;
+    }
+    const tray = R.order.words
+      .map((w, i) => ing(w, (R.sk.includes(w) ? 'gone ' : '') + (R.hint === w ? 'hint' : ''), 'skew', i))
+      .join('');
+    const on = { tea: performance.now() < R.freezeUntil, charm: R.shield, sauce: R.sauce };
+    const itemBtn = (k) =>
+      `<button class="item${on[k] ? ' on' : ''}" id="it-${k}" data-a="use" data-v="${k}" ${S.items[k] > 0 && !on[k] ? '' : 'disabled'}><span>${ITEMS[k].ico}</span><em>${ITEMS[k].short}</em><b>${S.items[k]}</b></button>`;
+    const bg = KD.ASSET.bg[lv];
+
+    show('play', `
+      <div class="hud">
+        <span class="pill">${R.cfg.day}일째</span>
+        <span class="pill">${hearts}</span>
+        <span class="grow"></span>
+        <span class="pill">💰 ${won(R.earned)}</span>
+        <button data-a="chart">📖</button>
+        <button data-a="quit">✕</button>
+      </div>
+      <div class="stage">
+        <div class="scene lv${lv}${bg ? ' custom' : ''}"${bg ? ` style="background-image:url(assets/bg/level-${lv}.${bg})"` : ''}>
+          <div class="lanterns"><i></i><i></i><i></i><i></i><i></i></div>
+          ${KD.decorHtml(S)}
+          <div class="guest" id="guest">${guestHtml(R.guest, R.mood)}</div>
+          <div class="counter"></div>
+          <div class="plate" id="plate"><svg viewBox="0 0 200 60" aria-hidden="true"><ellipse cx="100" cy="35" rx="96" ry="22" fill="#b9ae9c"/><ellipse cx="100" cy="30" rx="96" ry="22" fill="#fffaf0" stroke="#4a2a18" stroke-width="3"/><ellipse cx="100" cy="30" rx="68" ry="13" fill="none" stroke="#e6d9c3" stroke-width="3"/></svg></div>
+          <div class="bubble">
+            <b>사전 순서대로 끼워 주세요!</b>
+            <div class="muted">손님 ${R.served + 1}/${R.cfg.customers}${many ? ` · 꼬치 ${R.oi + 1}/${R.orders.length}` : ''}${R.combo > 1 ? ` · 🔥 ${R.combo}연속` : ''}${R.shield ? ' · 🧧' : ''}${R.sauce ? ' · 🍯×2' : ''}</div>
+            <div class="patience"><i id="pbar"></i></div>
+          </div>
+        </div>
+        <div class="kitchen">
+          ${fb}
+          <div class="grill n${n}${anim === 'shake' ? ' shake' : ''}${R.sauce ? ' glazed' : ''}" id="grill">
+            <div class="label"><span>◀ 사전에서 먼저</span><span>나중 ▶</span></div>
+            <div class="skewer" id="skewer"><div class="stick"></div>${slots}</div>
+            ${KD.flameHtml(S.up.grill)}
+          </div>
+          <div class="tray n${n}">${tray}</div>
+          <div class="items">${ITEM_KEYS.map(itemBtn).join('')}</div>
+          <div class="actions">
+            <button class="primary serve" data-a="serve" ${R.sk.length === n && !R.lock ? '' : 'disabled'}>서빙!</button>
+          </div>
+        </div>
+      </div>`);
+    updateBar();
+  }
+
+  function updateBar() {
+    const bar = document.getElementById('pbar');
+    if (!bar) return;
+    const ratio = Math.max(0, R.pat / R.patMax);
+    bar.style.width = ratio * 100 + '%';
+    const frozen = performance.now() < R.freezeUntil;
+    bar.className = frozen ? 'frozen' : ratio > 0.6 ? '' : ratio > 0.3 ? 'mid' : 'low';
+    const tea = document.getElementById('it-tea');
+    if (tea && tea.classList.contains('on') && !frozen) {
+      tea.classList.remove('on');
+      tea.disabled = S.items.tea <= 0;
+    }
+    const m = moodOf(ratio);
+    if (m !== R.mood) {
+      R.mood = m;
+      const g = document.getElementById('guest');
+      if (g) g.innerHTML = guestHtml(R.guest, m);
+    }
+  }
+
+  function skew(i) {
+    if (R.lock) return;
+    const w = R.order.words[i];
+    if (R.sk.includes(w)) return;
+    R.sk.push(w);
+    R.hint = null;
+    R.pauseUntil = 0;
+    sfx.tap();
+    renderPlay();
+    slideIn(R.sk.length - 1);
+  }
+
+  // 새 재료가 꼬치 끝에서 제자리까지 미끄러져 들어간다
+  function slideIn(k) {
+    const sk = document.getElementById('skewer');
+    const el = sk && sk.querySelectorAll('.slot')[k];
+    if (!el || !el.firstElementChild || !el.animate) return;
+    const dx = sk.getBoundingClientRect().right - el.getBoundingClientRect().right;
+    el.firstElementChild.animate(
+      [{ transform: `translateX(${dx}px)`, opacity: 0 }, { opacity: 1, offset: 0.15 }, { transform: 'translateX(0)' }],
+      { duration: Math.min(420, 160 + dx * 0.5), easing: 'cubic-bezier(.25,.8,.35,1.15)' }
+    );
+  }
+
+  // 완성한 꼬치: 지글지글 연기 → 날아가서 손님 앞 접시에 내려앉는다
+  function serveFx() {
+    const grill = document.getElementById('grill');
+    const sk = document.getElementById('skewer');
+    const plate = document.getElementById('plate');
+    if (!grill || !sk) return;
+    grill.classList.add('cooked');
+    for (let i = 0; i < 5; i++) {
+      const s = document.createElement('span');
+      s.className = 'smoke';
+      s.style.left = 15 + i * 17 + '%';
+      s.style.animationDelay = i * 0.07 + 's';
+      grill.appendChild(s);
+    }
+    const g = document.getElementById('guest');
+    R.mood = 'happy';
+    if (g) g.innerHTML = guestHtml(R.guest, 'happy');
+    if (!plate || !sk.animate) return;
+
+    // 꼬치를 복제해 화면 위에 띄운 뒤, 막대 가운데를 기준으로 접시까지 옮긴다
+    const a = sk.getBoundingClientRect();
+    const st = sk.querySelector('.stick').getBoundingClientRect();
+    const p = plate.getBoundingClientRect();
+    const fly = sk.cloneNode(true);
+    fly.removeAttribute('id');
+    fly.querySelectorAll('.word, .slot.empty').forEach((e) => e.remove());
+    fly.classList.add('flyer');
+    fly.style.setProperty('--fs', getComputedStyle(sk).getPropertyValue('--fs'));
+    Object.assign(fly.style, { position: 'fixed', left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', margin: 0 });
+    const ox = st.left + st.width / 2 - a.left;
+    const oy = st.top + st.height / 2 - a.top;
+    fly.style.transformOrigin = `${ox}px ${oy}px`;
+    const s = (p.width * 1.3) / st.width;
+    const dx = p.left + p.width / 2 - (a.left + ox);
+    const dy = p.top + p.height * 0.3 - (a.top + oy);
+    document.body.appendChild(fly);
+    flyers.push(fly);
+    sk.style.visibility = 'hidden';
+    fly.animate(
+      [
+        { transform: 'none' },
+        { transform: 'translateY(-26px)', offset: 0.3, easing: 'ease-in' },
+        { transform: `translate(${dx}px, ${dy - 10}px) scale(${s})`, offset: 0.85, easing: 'ease-out' },
+        { transform: `translate(${dx}px, ${dy}px) scale(${s})` },
+      ],
+      { duration: 850, delay: 250, fill: 'forwards' }
+    );
+  }
+
+  function unskew(i) {
+    if (R.lock) return;
+    R.sk.splice(i, 1);
+    R.pauseUntil = 0;
+    sfx.off();
+    renderPlay();
+  }
+
+  function prefixLen() {
+    let p = 0;
+    while (p < R.sk.length && R.sk[p] === R.order.answer[p]) p++;
+    return p;
+  }
+
+  function serve() {
+    const ans = R.order.answer;
+    if (R.lock || R.sk.length < ans.length) return;
+    if (R.sk.every((w, i) => w === ans[i])) return correct();
+
+    // 순서가 처음 어긋난 이웃 두 낱말을 찾아 이유를 설명한다
+    let i = 0;
+    while (R.sk[i] < R.sk[i + 1]) i++;
+    const late = R.sk[i];
+    const early = R.sk[i + 1];
+    const saved = R.shield;
+    R.fb = {
+      type: 'bad',
+      html: `<div>${saved ? '🧧 <b>행운 부적이 지켜 줬어요! 감점 없음</b><br>' : ''}<b>'${early}'${pt(early, '이', '가')} '${late}'보다 먼저예요.</b><br>${KD.explain(early, late)}</div>`,
+    };
+    if (saved) {
+      R.shield = false;
+    } else {
+      R.mistakes++;
+      R.combo = 0;
+      R.clean = false;
+      R.pat = Math.max(1, R.pat - R.patMax * 0.15);
+    }
+    R.sk = R.sk.slice(0, prefixLen());
+    R.pauseUntil = performance.now() + 5000; // 설명을 읽을 시간
+    sfx.bad();
+    renderPlay('shake');
+  }
+
+  function correct() {
+    const n = R.order.answer.length;
+    const base = Math.round((n * 20 * priceMult()) / 10) * 10;
+    const tip = Math.round((base * 0.5 * (1 + 0.25 * S.up.grill) * (R.pat / R.patMax)) / 10) * 10;
+    if (R.clean) R.combo++;
+    R.bestCombo = Math.max(R.bestCombo, R.combo);
+    const bonus = R.combo > 1 ? Math.round((base * 0.1 * (1 + 0.5 * S.up.lights) * Math.min(R.combo - 1, 5)) / 10) * 10 : 0;
+    const total = (base + tip + bonus) * (R.sauce ? 2 : 1);
+    R.earned += total;
+    R.skewers++;
+    R.lock = true;
+    R.fb = {
+      type: 'good',
+      html: `맛있어요! +${won(total)}${R.sauce ? ' <span class="muted">&nbsp;(🍯 황금 소스 2배)</span>' : ''}${bonus ? ` <span class="muted">&nbsp;(🔥 연속 보너스)</span>` : ''}`,
+    };
+    sfx.good();
+    renderPlay();
+    serveFx();
+    const run = R;
+    setTimeout(() => {
+      if (screen !== 'play' || R !== run) return;
+      R.fb = null;
+      if (R.oi + 1 < R.orders.length) {
+        R.oi++;
+        loadOrder();
+      } else {
+        R.served++;
+        if (R.served >= R.cfg.customers) endDay(true);
+        else nextCustomer();
+      }
+    }, 1800);
+  }
+
+  function timeout() {
+    R.lock = true;
+    R.hearts--;
+    R.lost++;
+    R.combo = 0;
+    sfx.leave();
+    const ans = R.order.answer;
+    const why = ans.slice(1).map((w, i) => `<li>${KD.explain(ans[i], w)}</li>`).join('');
+    openOv(`
+      <div class="center">
+        <div style="font-size:48px">😢</div>
+        <h2 style="margin:4px 0 10px">손님이 기다리다 떠났어요</h2>
+        <div class="muted" style="margin-bottom:8px">정답은 이 순서였어요</div>
+        ${chain(ans)}
+      </div>
+      <ol style="font-size:15px;line-height:1.5;padding-left:20px">${why}</ol>
+      <div class="stack"><button class="primary" data-a="afterLeave">${R.hearts > 0 ? '다음 손님 받기' : '가게 문 닫기'}</button></div>`);
+  }
+
+  function afterLeave() {
+    closeOv();
+    if (R.hearts <= 0) return endDay(false);
+    R.served++;
+    if (R.served >= R.cfg.customers) endDay(true);
+    else nextCustomer();
+  }
+
+  function useItem(k) {
+    if (R.lock || S.items[k] <= 0) return;
+    const now = performance.now();
+    if ((k === 'tea' && now < R.freezeUntil) || (k === 'charm' && R.shield) || (k === 'sauce' && R.sauce)) return;
+    S.items[k]--;
+    save();
+    sfx.tap();
+    if (k === 'hint') {
+      R.sk = R.sk.slice(0, prefixLen());
+      R.hint = R.order.answer[R.sk.length];
+    } else if (k === 'time') {
+      R.pat = Math.min(R.patMax, R.pat + R.patMax * 0.5);
+    } else if (k === 'tea') {
+      R.freezeUntil = now + 10000;
+      R.fb = { type: 'good', html: '🍵 손님이 보리차를 마시며 기다려요 (10초)' };
+    } else if (k === 'charm') {
+      R.shield = true;
+      R.fb = { type: 'good', html: '🧧 행운 부적! 다음 한 번은 틀려도 괜찮아요' };
+    } else if (k === 'sauce') {
+      R.sauce = true;
+      R.fb = { type: 'good', html: '🍯 황금 소스를 발랐어요! 이 꼬치는 2배 가격' };
+    } else {
+      R.sk = [...R.order.answer];
+      R.clean = false;
+      renderPlay();
+      return serve();
+    }
+    renderPlay();
+  }
+
+  // ---------- 하루 마감 ----------
+  function endDay(clear) {
+    const day = R.cfg.day;
+    const gain = clear ? R.earned : Math.floor(R.earned / 20) * 10;
+    const before = levelIdx(S.xp);
+    S.coins += gain;
+    S.xp += gain;
+    const after = levelIdx(S.xp);
+    let stars = 0;
+    if (clear) {
+      stars = R.lost === 0 && R.mistakes <= 1 ? 3 : R.lost <= 1 ? 2 : 1;
+      S.stars[day] = Math.max(S.stars[day] || 0, stars);
+      S.day = day + 1;
+      sfx.clear();
+    }
+    save();
+    const starHtml = [1, 2, 3].map((i) => `<span class="${i <= stars ? '' : 'off'}">⭐</span>`).join('');
+    const r = R;
+    R = null;
+    show('result', `
+      <div class="title">
+        <div class="card center">
+          <div class="muted">${day}일째 영업 ${clear ? '마감' : '실패'}</div>
+          <h2 style="margin:6px 0;font-size:30px">${clear ? '오늘 장사 끝!' : '하트를 모두 잃었어요'}</h2>
+          <div class="muted">${clear ? `수고했어요, ${ownerName()} 사장님!` : `힘내요, ${ownerName()} 사장님!`}</div>
+          ${clear ? `<div class="stars">${starHtml}</div>` : '<div class="muted">번 돈의 절반만 챙기고 같은 날을 다시 도전해요.</div>'}
+          <table class="sum">
+            <tr><td>완성한 꼬치</td><td>${r.skewers}개</td></tr>
+            <tr><td>틀린 횟수</td><td>${r.mistakes}번</td></tr>
+            <tr><td>떠난 손님</td><td>${r.lost}명</td></tr>
+            <tr><td>최고 연속</td><td>${r.bestCombo}연속</td></tr>
+            <tr><td>오늘 번 돈</td><td>${won(gain)}</td></tr>
+          </table>
+          ${after > before ? `<div class="levelup">🎉 가게가 '${LEVELS[after].icon} ${LEVELS[after].name}'${pt(LEVELS[after].name, '으로', '로')} 커졌어요! 꼬치 값이 올라요.</div>` : ''}
+          <div class="stack">
+            <button class="primary" data-a="intro" style="font-size:22px">${clear ? `${S.day}일째로 넘어가기` : '다시 도전하기'}</button>
+            <button class="gold" data-a="shop">🛒 상점 들르기</button>
+            <button data-a="title">처음 화면</button>
+          </div>
+        </div>
+      </div>`);
+  }
+
+  // ---------- 상점 ----------
+  const upPrice = (k) => UPS[k].price * (S.up[k] + 1);
+  function shop() {
+    const lv = levelIdx(S.xp) + 1;
+    const bg = KD.ASSET.bg[lv];
+    const item = (k) => `
+      <div class="goods">
+        <div class="ico">${ITEMS[k].ico}</div>
+        <div class="grow"><b>${ITEMS[k].name}</b> <span class="muted">가진 수 ${S.items[k]}</span><div class="muted">${ITEMS[k].desc}</div></div>
+        <button data-a="buy" data-v="${k}" ${S.coins >= ITEMS[k].price ? '' : 'disabled'}>${won(ITEMS[k].price)}</button>
+      </div>`;
+    const up = (k) => {
+      const full = S.up[k] >= UPS[k].max;
+      return `
+      <div class="goods">
+        <div class="ico">${UPS[k].ico}</div>
+        <div class="grow"><b>${UPS[k].name}</b> <span class="muted">${S.up[k]}/${UPS[k].max}단계</span>
+          <div class="muted">효과: ${UPS[k].desc}</div><div class="look">👀 ${UPS[k].look}</div></div>
+        <button data-a="upgrade" data-v="${k}" ${!full && S.coins >= upPrice(k) ? '' : 'disabled'}>${full ? '완료' : won(upPrice(k))}</button>
+      </div>`;
+    };
+    show('shop', `
+      <div class="card shop">
+        <div class="row"><h2 class="grow" style="margin:0;font-size:28px">🛒 상점</h2><span class="big" style="font-size:20px">💰 ${won(S.coins)}</span></div>
+        <h3>우리 가게 미리보기</h3>
+        <div class="scene preview lv${lv}${bg ? ' custom' : ''}"${bg ? ` style="background-image:url(assets/bg/level-${lv}.${bg})"` : ''}>
+          <div class="lanterns"><i></i><i></i><i></i><i></i><i></i></div>
+          ${KD.decorHtml(S)}
+          <div class="counter"></div>
+        </div>
+        ${S.up.grill ? `<div class="grill-preview">${KD.flameHtml(S.up.grill)}</div>` : ''}
+        <h3>가게 꾸미기 <span class="muted">계속 유지 · 가게에 바로 보여요</span></h3>
+        ${Object.keys(UPS).map(up).join('')}
+        <h3>쓰면 사라지는 아이템 <span class="muted">영업 중에 눌러 써요</span></h3>
+        ${ITEM_KEYS.map(item).join('')}
+        <div class="stack">
+          <button class="primary" data-a="intro">🍢 ${S.day}일째 영업 시작</button>
+          <button data-a="title">처음 화면</button>
+        </div>
+      </div>`);
+  }
+
+  function chart() {
+    openOv(`
+      <div class="chart">
+        <h2 style="margin:0">📖 사전에 실리는 순서</h2>
+        <h3>① 첫 자음자</h3><p>${KD.CHO.join(' ')}</p>
+        <h3>② 모음자</h3><p>${KD.JUNG.join(' ')}</p>
+        <h3>③ 받침</h3><p>(없음) ${KD.JONG.slice(1).join(' ')}</p>
+        <div class="muted" style="margin-top:10px">첫 글자가 같으면 둘째 글자를 같은 방법으로 비교해요. 순서표를 보는 동안 시간은 멈춰요.</div>
+        <div class="stack"><button class="primary" data-a="closeOv">닫기</button></div>
+      </div>`);
+  }
+
+  // ---------- 입력 ----------
+  const actions = {
+    title, intro, shop, chart, closeOv, afterLeave, serve,
+    start: startDay,
+    skew: (v) => skew(+v),
+    unskew: (v) => unskew(+v),
+    use: useItem,
+    rename: nameScreen,
+    setName: () => {
+      const inp = document.getElementById('owner');
+      const v = inp ? inp.value.trim() : '';
+      if (!v) {
+        document.getElementById('nameErr').textContent = '이름을 한 글자 이상 적어 주세요.';
+        return;
+      }
+      S.name = v.slice(0, 8);
+      save();
+      title();
+    },
+    mute: () => { S.mute = !S.mute; save(); title(); },
+    reset: () => {
+      if (confirm('저장된 기록을 지우고 1일째부터 다시 시작할까요?')) { S = fresh(); save(); title(); }
+    },
+    quit: () => {
+      openOv(`<div class="center"><h2 style="margin-top:0">영업을 그만둘까요?</h2><div class="muted">오늘 번 돈은 사라져요.</div>
+        <div class="stack"><button class="primary" data-a="closeOv">계속하기</button><button data-a="quitYes">그만두기</button></div></div>`);
+    },
+    quitYes: () => { closeOv(); title(); },
+    buy: (k) => {
+      if (S.coins < ITEMS[k].price) return;
+      S.coins -= ITEMS[k].price; S.items[k]++; save(); sfx.good(); shop();
+    },
+    upgrade: (k) => {
+      const p = upPrice(k);
+      if (S.coins < p || S.up[k] >= UPS[k].max) return;
+      S.coins -= p; S.up[k]++; save(); sfx.clear(); shop();
+      const box = document.querySelector('.scene.preview');
+      if (box) box.classList.add('flash');
+    },
+  };
+  function onClick(e) {
+    const t = e.target.closest('[data-a]');
+    if (!t || t.disabled) return;
+    const fn = actions[t.dataset.a];
+    if (fn) fn(t.dataset.v);
+  }
+  app.addEventListener('click', onClick);
+  ov.addEventListener('click', onClick);
+
+  // ---------- 시간 ----------
+  let last = performance.now();
+  function tick(t) {
+    const dt = Math.min(0.1, (t - last) / 1000);
+    last = t;
+    if (screen === 'play' && R && !R.lock && !overlayOpen && t > R.pauseUntil && t > R.freezeUntil) {
+      R.pat -= dt;
+      if (R.pat <= 0) timeout();
+      else updateBar();
+    } else if (screen === 'play' && R && t <= R.freezeUntil) {
+      updateBar();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  title();
+})();
